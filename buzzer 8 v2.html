@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Classroom Buzzer</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"></script>
+    <style>
+        .buzz-btn {
+            transition: transform 0.05s ease, box-shadow 0.05s ease;
+        }
+        .buzz-btn:active:not(:disabled) {
+            transform: scale(0.94) translateY(4px);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 font-sans min-h-screen flex flex-col items-center justify-center p-4 selection:bg-indigo-200">
+
+    <div id="setup-screen" class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md text-center transition-all">
+        <h1 class="text-3xl font-black text-indigo-600 mb-2 tracking-tight">Classroom Buzzer</h1>
+        <p class="text-slate-500 mb-6 font-medium">Select your role to join the game</p>
+        <div class="space-y-3">
+            <button onclick="initTeacher()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 px-6 rounded-xl text-lg shadow-md hover:shadow-lg transition cursor-pointer">
+                Host as Teacher 🖥️
+            </button>
+            <button onclick="showStudentSetup()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-4 px-6 rounded-xl text-lg shadow-md hover:shadow-lg transition cursor-pointer">
+                Join as Student 📱
+            </button>
+        </div>
+    </div>
+
+    <div id="student-setup-screen" class="hidden bg-white p-8 rounded-2xl shadow-xl w-full max-w-md">
+        <h2 class="text-2xl font-extrabold text-slate-800 mb-5 text-center">Setup Your Buzzer</h2>
+        <div class="space-y-4">
+            <div>
+                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Room Code (From Teacher)</label>
+                <input type="text" id="student-room-code" placeholder="e.g. ROOM_1234" class="w-full border-2 border-slate-200 rounded-xl p-3 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none uppercase font-black text-center tracking-widest text-lg">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Your Name</label>
+                <input type="text" id="student-name" placeholder="Enter your name" class="w-full border-2 border-slate-200 rounded-xl p-3 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none font-semibold">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Select Buzzer Number (1-8)</label>
+                <div class="grid grid-cols-4 gap-2">
+                    <button type="button" onclick="selectBuzzer(1)" class="buzzer-num-btn border-2 border-slate-200 py-2.5 rounded-xl font-black text-slate-700 hover:bg-slate-50 transition cursor-pointer">1</button>
+                    <button type="button" onclick="selectBuzzer(2)" class="buzzer-num-btn border-2 border-slate-200 py-2.5 rounded-xl font-black text-slate-700 hover:bg-slate-50 transition cursor-pointer">2</button>
+                    <button type="button" onclick="selectBuzzer(3)" class="buzzer-num-btn border-2 border-slate-200 py-2.5 rounded-xl font-black text-slate-700 hover:bg-slate-50 transition cursor-pointer">3</button>
+                    <button type="button" onclick="selectBuzzer(4)" class="buzzer-num-btn border-2 border-slate-200 py-2.5 rounded-xl font-black text-slate-700 hover:bg-slate-50 transition cursor-pointer">4</button>
+                    <button type="button" onclick="selectBuzzer(5)" class="buzzer-num-btn border-2 border-slate-200 py-2.5 rounded-xl font-black text-slate-700 hover:bg-slate-50 transition cursor-pointer">5</button>
+                    <button type="button" onclick="selectBuzzer(6)" class="buzzer-num-btn border-2 border-slate-200 py-2.5 rounded-xl font-black text-slate-700 hover:bg-slate-50 transition cursor-pointer">6</button>
+                    <button type="button" onclick="selectBuzzer(7)" class="buzzer-num-btn border-2 border-slate-200 py-2.5 rounded-xl font-black text-slate-700 hover:bg-slate-50 transition cursor-pointer">7</button>
+                    <button type="button" onclick="selectBuzzer(8)" class="buzzer-num-btn border-2 border-slate-200 py-2.5 rounded-xl font-black text-slate-700 hover:bg-slate-50 transition cursor-pointer">8</button>
+                </div>
+            </div>
+            <button onclick="initStudent()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-6 rounded-xl text-lg shadow-md hover:shadow-lg transition cursor-pointer mt-2">
+                Lock In & Connect
+            </button>
+            <button onclick="backToSetup()" class="w-full text-slate-400 text-sm font-semibold hover:text-slate-600 transition text-center block">Cancel</button>
+        </div>
+    </div>
+
+    <div id="teacher-screen" class="hidden w-full max-w-3xl bg-white p-6 rounded-2xl shadow-xl">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b-2 border-slate-100 pb-4 mb-6 gap-4">
+            <div>
+                <h2 class="text-2xl font-black text-slate-800">Teacher Control Panel</h2>
+                <p class="text-sm font-semibold text-slate-500 mt-1">Tell students to enter Room Code: <span id="teacher-room-display" class="font-black text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 text-base tracking-wider uppercase ml-1"></span></p>
+            </div>
+            <button onclick="resetBuzzers()" class="w-full sm:w-auto bg-rose-500 hover:bg-rose-600 text-white font-black py-3 px-6 rounded-xl shadow-md hover:shadow-lg transition cursor-pointer text-center">
+                Clear & Reset Board 🔄
+            </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-6">
+            <div class="md:col-span-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">Live Buzz Timeline</h3>
+                <ol id="buzz-results" class="space-y-2 list-none text-lg">
+                    <div id="no-buzz-msg" class="text-slate-400 italic text-sm text-center py-12">Waiting for responses...</div>
+                </ol>
+            </div>
+
+            <div class="md:col-span-2">
+                <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">Buzzer Grid Status</h3>
+                <div id="teacher-buzzer-grid" class="grid grid-cols-2 gap-3">
+                    </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="student-screen" class="hidden w-full max-w-md text-center px-4">
+        <div class="bg-white p-4 rounded-2xl shadow-md border border-slate-200 mb-8 flex justify-between items-center">
+            <div class="text-left">
+                <span class="block text-xs font-bold text-slate-400 uppercase">Your Setup</span>
+                <span class="font-black text-slate-800 text-lg">#<span id="display-buzzer-num"></span> &bull; <span id="display-student-name"></span></span>
+            </div>
+            <div class="text-right">
+                <span class="block text-xs font-bold text-slate-400 uppercase">Room</span>
+                <span id="display-room-code" class="font-black text-indigo-600 uppercase tracking-wider"></span>
+            </div>
+        </div>
+
+        <button id="main-buzz-button" onclick="sendBuzz()" class="buzz-btn w-64 h-64 bg-red-500 hover:bg-red-600 text-white font-black text-5xl rounded-full shadow-[0_12px_0_#b91c1c,0_20px_25px_rgba(239,68,68,0.3)] border-4 border-red-300 flex items-center justify-center mx-auto cursor-pointer select-none outline-none">
+            BUZZ
+        </button>
+
+        <div id="student-status-message" class="mt-8 text-2xl font-black text-emerald-600 tracking-wide h-12 transition-all">
+            Ready!
+        </div>
+    </div>
+
+    <script>
+        let mqttClient = null;
+        let currentRoomCode = "";
+        let selectedBuzzerNum = null;
+        let myName = "";
+        let hasBuzzed = false;
+        let isLocked = false;
+        let buzzedList = [];
+
+        // High Availability Public Secure WebSocket Broker
+        const BROKER_URL = "wss://broker.hivemq.com:8884/mqtt"; 
+
+        function showStudentSetup() {
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('student-setup-screen').classList.remove('hidden');
+        }
+
+        function backToSetup() {
+            document.getElementById('student-setup-screen').classList.add('hidden');
+            document.getElementById('setup-screen').classList.remove('hidden');
+        }
+
+        function selectBuzzer(num) {
+            selectedBuzzerNum = num;
+            document.querySelectorAll('.buzzer-num-btn').forEach(btn => {
+                btn.classList.remove('bg-indigo-600', 'text-white', 'border-indigo-600');
+                if(parseInt(btn.innerText) === num) {
+                    btn.classList.add('bg-indigo-600', 'text-white', 'border-indigo-600');
+                }
+            });
+        }
+
+        function generateRoomCode() {
+            return "ROOM_" + Math.floor(1000 + Math.random() * 9000);
+        }
+
+        // --- TEACHER CODE ---
+        function initTeacher() {
+            currentRoomCode = generateRoomCode();
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('teacher-screen').classList.remove('hidden');
+            document.getElementById('teacher-room-display').innerText = currentRoomCode;
+
+            const grid = document.getElementById('teacher-buzzer-grid');
+            grid.innerHTML = "";
+            for(let i = 1; i <= 8; i++) {
+                grid.innerHTML += `
+                    <div id="grid-buzzer-${i}" class="bg-white border-2 border-slate-200 text-slate-400 font-extrabold p-3 rounded-xl flex flex-col items-center justify-center shadow-sm transition-all h-20">
+                        <span class="text-xs text-slate-400 font-bold mb-1">BUZZER #${i}</span>
+                        <span id="grid-name-${i}" class="text-sm font-black text-slate-700 truncate max-w-full px-1">Offline</span>
+                    </div>
+                `;
+            }
+
+            connectMQTT(() => {
+                mqttClient.subscribe(`edu/buzzapp/${currentRoomCode}/press`);
+                resetBuzzers();
+            });
+        }
+
+        function handleTeacherMessage(topic, message) {
+            if (topic.endsWith('/press')) {
+                const data = JSON.parse(message.toString());
+                
+                // Block duplicate presses from same buzzer inside the round
+                if (!buzzedList.some(item => item.buzzer === data.buzzer)) {
+                    buzzedList.push(data);
+                    updateTeacherUI();
+
+                    // If they are first, lock out other screens over network immediately
+                    if (buzzedList.length === 1) {
+                        mqttClient.publish(`edu/buzzapp/${currentRoomCode}/status`, JSON.stringify({
+                            type: 'LOCKOUT',
+                            winnerName: data.name,
+                            winnerBuzzer: data.buzzer
+                        }));
+                    }
+                }
+            }
+        }
+
+        function updateTeacherUI() {
+            const resultsList = document.getElementById('buzz-results');
+            const noBuzzMsg = document.getElementById('no-buzz-msg');
+            
+            if (buzzedList.length > 0) {
+                if(noBuzzMsg) noBuzzMsg.remove();
+                resultsList.innerHTML = "";
+                
+                buzzedList.forEach((item, index) => {
+                    const isFirst = index === 0;
+                    const cardStyle = isFirst 
+                        ? "bg-emerald-500 border-emerald-600 text-white font-black scale-102 shadow-md animate-pulse" 
+                        : "bg-white border-slate-200 text-slate-700 font-bold";
+                    const label = isFirst ? "🥇 1st PLACE" : `#${index + 1} Place`;
+                    
+                    resultsList.innerHTML += `
+                        <li class="p-3 border rounded-xl flex justify-between items-center transition-all ${cardStyle}">
+                            <span>Buzzer ${item.buzzer} (${item.name})</span>
+                            <span class="${isFirst ? 'bg-white text-emerald-600' : 'bg-slate-100 text-slate-600'} text-xs font-black px-3 py-1 rounded-full uppercase tracking-wider">${label}</span>
+                        </li>
+                    `;
+
+                    // Update corresponding station in monitoring layout
+                    const element = document.getElementById(`grid-buzzer-${item.buzzer}`);
+                    const nameTag = document.getElementById(`grid-name-${item.buzzer}`);
+                    if(element) {
+                        nameTag.innerText = item.name;
+                        if(isFirst) {
+                            element.className = "bg-emerald-500 border-emerald-500 text-white font-extrabold p-3 rounded-xl flex flex-col items-center justify-center shadow-md h-20";
+                            nameTag.className = "text-sm font-black text-white truncate max-w-full px-1";
+                        } else {
+                            element.className = "bg-slate-300 border-slate-300 text-slate-700 font-extrabold p-3 rounded-xl flex flex-col items-center justify-center shadow-sm h-20";
+                            nameTag.className = "text-sm font-black text-slate-700 truncate max-w-full px-1";
+                        }
+                    }
+                });
+            }
+        }
+
+        function resetBuzzers() {
+            buzzedList = [];
+            document.getElementById('buzz-results').innerHTML = `<div id="no-buzz-msg" class="text-slate-400 italic text-sm text-center py-12">Waiting for responses...</div>`;
+            
+            for(let i = 1; i <= 8; i++) {
+                const element = document.getElementById(`grid-buzzer-${i}`);
+                const nameTag = document.getElementById(`grid-name-${i}`);
+                if(element) {
+                    element.className = "bg-white border-2 border-slate-200 text-slate-400 font-extrabold p-3 rounded-xl flex flex-col items-center justify-center shadow-sm h-20";
+                    nameTag.className = "text-sm font-black text-slate-400 truncate max-w-full px-1";
+                    nameTag.innerText = "Ready";
+                }
+            }
+
+            if(mqttClient) {
+                mqttClient.publish(`edu/buzzapp/${currentRoomCode}/status`, JSON.stringify({ type: 'RESET' }));
+            }
+        }
+
+        // --- STUDENT CODE ---
+        function initStudent() {
+            const roomIn = document.getElementById('student-room-code').value.trim().toUpperCase();
+            const nameIn = document.getElementById('student-name').value.trim();
+
+            if (!roomIn || !nameIn || !selectedBuzzerNum) {
+                alert("Please fill out all fields and select your buzzer number (1-8).");
+                return;
+            }
+
+            currentRoomCode = roomIn;
+            myName = nameIn;
+
+            document.getElementById('student-setup-screen').classList.add('hidden');
+            document.getElementById('student-screen').classList.remove('hidden');
+
+            document.getElementById('display-buzzer-num').innerText = selectedBuzzerNum;
+            document.getElementById('display-student-name').innerText = myName;
+            document.getElementById('display-room-code').innerText = currentRoomCode;
+
+            connectMQTT(() => {
+                mqttClient.subscribe(`edu/buzzapp/${currentRoomCode}/status`);
+            });
+        }
+
+        function sendBuzz() {
+            if (hasBuzzed || isLocked) return;
+            hasBuzzed = true;
+            
+            // Instantly transition button aesthetic locally to avoid race condition/double-tapping
+            const btn = document.getElementById('main-buzz-button');
+            btn.disabled = true;
+            btn.className = "buzz-btn w-64 h-64 bg-amber-500 text-white font-black text-5xl rounded-full shadow-none border-4 border-amber-300 flex items-center justify-center mx-auto opacity-80 cursor-not-allowed";
+            document.getElementById('student-status-message').innerText = "BUZZED! Sending...";
+            document.getElementById('student-status-message').className = "mt-8 text-2xl font-black text-amber-500 tracking-wide h-12";
+
+            mqttClient.publish(`edu/buzzapp/${currentRoomCode}/press`, JSON.stringify({
+                buzzer: selectedBuzzerNum,
+                name: myName
+            }));
+        }
+
+        function handleStudentStatus(message) {
+            const data = JSON.parse(message.toString());
+            const btn = document.getElementById('main-buzz-button');
+            const msg = document.getElementById('student-status-message');
+
+            if (data.type === 'RESET') {
+                hasBuzzed = false;
+                isLocked = false;
+                btn.disabled = false;
+                btn.className = "buzz-btn w-64 h-64 bg-red-500 hover:bg-red-600 text-white font-black text-5xl rounded-full shadow-[0_12px_0_#b91c1c,0_20px_25px_rgba(239,68,68,0.3)] border-4 border-red-300 flex items-center justify-center mx-auto cursor-pointer select-none outline-none";
+                msg.innerText = "GO!";
+                msg.className = "mt-8 text-2xl font-black text-emerald-500 tracking-wide h-12 scale-110 transition-all";
+            } 
+            else if (data.type === 'LOCKOUT') {
+                isLocked = true;
+                if (!hasBuzzed) {
+                    // Gray out people who missed it completely
+                    btn.disabled = true;
+                    btn.className = "buzz-btn w-64 h-64 bg-slate-300 text-white font-black text-5xl rounded-full shadow-none border-4 border-slate-200 flex items-center justify-center mx-auto opacity-40 cursor-not-allowed";
+                    msg.innerText = `${data.winnerName} (#${data.winnerBuzzer}) won!`;
+                    msg.className = "mt-8 text-2xl font-black text-slate-400 tracking-wide h-12";
+                } else {
+                    // Update display states based on whether this entity hit first or second
+                    if (data.winnerBuzzer === selectedBuzzerNum) {
+                        btn.className = "buzz-btn w-64 h-64 bg-emerald-500 text-white font-black text-5xl rounded-full shadow-none border-4 border-emerald-300 flex items-center justify-center mx-auto cursor-not-allowed";
+                        msg.innerText = "YOU WON! 🏆";
+                        msg.className = "mt-8 text-2xl font-black text-emerald-600 tracking-wide h-12";
+                    } else {
+                        btn.className = "buzz-btn w-64 h-64 bg-slate-300 text-white font-black text-5xl rounded-full shadow-none border-4 border-slate-200 flex items-center justify-center mx-auto opacity-40 cursor-not-allowed";
+                        msg.innerText = "Too slow! 🛑";
+                        msg.className = "mt-8 text-2xl font-black text-rose-500 tracking-wide h-12";
+                    }
+                }
+            }
+        }
+
+        // --- TRAFFIC MANAGER ---
+        function connectMQTT(onSuccess) {
+            const clientRandId = 'client_' + Math.random().toString(16).substr(2, 8);
+            mqttClient = mqtt.connect(BROKER_URL, { clientId: clientRandId, clean: true });
+
+            mqttClient.on('connect', () => {
+                if (onSuccess) onSuccess();
+            });
+
+            mqttClient.on('message', (topic, message) => {
+                if (topic.includes('/press')) {
+                    handleTeacherMessage(topic, message);
+                } else if (topic.includes('/status')) {
+                    handleStudentStatus(message);
+                }
+            });
+        }
+    </script>
+</body>
+</html>
